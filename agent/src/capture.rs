@@ -51,7 +51,7 @@ impl Encoder {
                 "vah264enc bitrate={bitrate_kbps} rate-control=cbr key-int-max={gop} b-frames=0"
             ),
             Self::X264 => format!(
-                "x264enc tune=zerolatency speed-preset=ultrafast bitrate={bitrate_kbps} key-int-max={gop} b-frames=0"
+                "x264enc tune=zerolatency speed-preset=ultrafast bitrate={bitrate_kbps} key-int-max={gop} bframes=0"
             ),
         }
     }
@@ -311,6 +311,27 @@ mod tests {
             assert_eq!(Encoder::parse(name).unwrap().name(), name);
         }
         assert!(Encoder::parse("bad").is_err());
+    }
+
+    #[test]
+    fn encoder_pipelines_parse() {
+        gst::init().unwrap();
+        for encoder in [Encoder::NvH264, Encoder::VaH264, Encoder::X264] {
+            let spec = CaptureSpec {
+                width: 1280,
+                height: 720,
+                fps: 15,
+                bitrate_kbps: 2500,
+                seconds: 0,
+                encoder,
+            };
+            let description = pipeline_description(0, 0, &spec);
+            let result = gst::parse::launch(&description);
+            if encoder == Encoder::VaH264 && !gst::ElementFactory::find("vah264enc").is_some() {
+                continue;
+            }
+            assert!(result.is_ok(), "{} failed: {:?}", encoder.name(), result.err());
+        }
     }
 
     #[test]
