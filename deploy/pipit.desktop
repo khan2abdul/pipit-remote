@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pipit
+Comment=Control the Pipit remote desktop agent
+Exec=pipit ui
+Icon=pipit
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupNotify=true

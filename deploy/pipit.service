@@ -1,0 +1,18 @@
+[Unit]
+Description=Pipit remote desktop agent
+After=graphical-session.target
+Wants=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/pipitd run
+Restart=on-failure
+RestartSec=2
+Environment=PIPIT_CONFIG=%h/.config/pipit/config.toml
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=graphical-session.target

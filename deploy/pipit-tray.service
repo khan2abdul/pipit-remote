@@ -1,0 +1,17 @@
+[Unit]
+Description=Pipit tray indicator
+After=graphical-session.target pipit.service
+Wants=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/pipit-tray
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=graphical-session.target

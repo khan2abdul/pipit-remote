@@ -1,0 +1,44 @@
+# Rust / Tauri build output
+agent/target/
+desktop/target/
+
+# Android build output and local machine paths
+android/build/
+android/app/build/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+local.properties
+*.iml
+
+# Secrets and local state
+*.jks
+*.keystore
+keystore.properties
+android-keystore.properties
+*.token
+portal.token
+allowlist.json
+lockout.json
+*.pem
+*.key
+.env
+
+# Test outputs and local apps
+*.h264
+*.log
+android/pipit-remote-debug.apk
+android/pipit-remote-release.apk
+
+# Internal planning notes, screenshots, and spikes (contain personal test data)
+PLAN.md
+ACCEPTANCE.md
+TEST-MATRIX.md
+REVIEW-v4.md
+archive/
+sprints/
+design/
+spikes/
+
+# Tauri generated schemas
+desktop/gen/

@@ -1,0 +1,7 @@
+# Pipit agent configuration
+# Default path: Tailscale only. No public port.
+[network]
+path = "tailscale"          # "tailscale" or "public"
+bind = "0.0.0.0"            # firewall allows 8443 only on tailscale0
+port = 8443
+public_host = ""            # public path: your DuckDNS host, e.g. example.duckdns.org
