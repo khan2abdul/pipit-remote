@@ -118,7 +118,7 @@ pub enum ProtocolError {
     BadJson,
     #[error("invalid message")]
     BadMessage,
-    #[error("unsupported protocol version")]
+    #[error("unsupported protocol version (agent speaks v1)")]
     BadVersion,
     #[error("field out of range: {0}")]
     OutOfRange(&'static str),

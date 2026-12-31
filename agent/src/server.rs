@@ -456,6 +456,7 @@ async fn handle_socket(socket: WebSocket, state: AppState, ip: IpAddr) {
         let message = match Message::from_json_text(text.as_str()) {
             Ok(message) => message,
             Err(error) => {
+                tracing::warn!(error = %error, "protocol message rejected");
                 send_error(&out_tx, error.code(), &error.to_string(), false);
                 break;
             }
@@ -651,6 +652,20 @@ async fn handle_socket(socket: WebSocket, state: AppState, ip: IpAddr) {
                     .as_ref()
                     .map(|device| device.device_name.clone())
                     .unwrap_or_else(|| "phone".to_owned());
+                // Grace period: let a dropping session finish cleanup before
+                // rejecting a fast reconnect with session_busy.
+                let grace_deadline = Instant::now() + std::time::Duration::from_secs(5);
+                while Instant::now() < grace_deadline {
+                    let busy = state
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .active_session;
+                    if !busy {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
                 let (session_id, disconnect_signal) = {
                     let mut inner = state.inner.lock().unwrap_or_else(|e| e.into_inner());
                     inner.lockout.record_success(&pending.key_fingerprint);
@@ -780,6 +795,18 @@ async fn handle_socket(socket: WebSocket, state: AppState, ip: IpAddr) {
                         }
                     }
                 }
+            }
+            Message::StatsReport {
+                decoded_fps,
+                p95_frame_ms,
+                dropped_frames,
+            } => {
+                tracing::info!(
+                    decoded_fps,
+                    p95_frame_ms,
+                    dropped_frames,
+                    "stats report"
+                );
             }
             Message::Ping { ts } => send_text(&out_tx, &Message::Pong { ts }),
             Message::SessionEnd { reason } => {
