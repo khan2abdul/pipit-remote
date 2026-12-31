@@ -15,7 +15,7 @@ Use one owner, one desktop, and one phone. There is no public port by default. V
 - Fedora Linux with KDE Plasma on Wayland.
 - Tailscale installed, logged in, and connected.
 - GStreamer with `nvh264enc` (NVIDIA) or `x264enc` fallback.
-- `xdg-desktop-portal-kde` for the screen capture permission dialog.
+- `xdg-desktop-portal-kde` (RemoteDesktop v2) for the screen capture and input permission dialog. Input uses EIS (libei) first, with the portal `Notify*` methods and `/dev/uinput` as fallbacks.
 
 For building from source:
 
@@ -268,6 +268,7 @@ This stops and disables the units and removes the binaries, units, desktop entry
 - **Phone cannot connect**: check Tailscale on both devices, `pipit status` shows `network=tailscale`, and port 8443 is allowed only on `tailscale0`.
 - **Portal prompt each session**: accept the KDE **Remote Control Requested** dialog with **Allow the application to do this without asking next time** ticked once.
 - **Session pauses**: Pipit Remote pauses when it leaves the foreground. Return to the app and it reconnects automatically.
+- **Input does not respond**: check `pipit logs` for `input backend=eis` or `using portal Notify input`. Make sure the KDE Remote Control permission is allowed and `/dev/uinput` has an ACL for your user if the fallback is needed.
 - **QR code not scanning**: increase screen brightness on the desktop, hold the phone steady, or enter the fields by hand.
 
 ## Security
@@ -278,6 +279,7 @@ This stops and disables the units and removes the binaries, units, desktop entry
 - Failed auth is locked out for 15 minutes after 5 failures.
 - No pairing codes, nonces, signatures, restore tokens, private keys, or full fingerprints are written to logs.
 - The agent has no root access; it runs as your user service. The local control socket is mode `0600` in a private runtime directory.
+- Pointer and keyboard input go through the portal EIS connection when available. If EIS is not ready, the agent uses portal `Notify*` input; if that fails, it opens a virtual `/dev/uinput` device owned by your user.
 - Desktop UI: network data is inserted with `textContent` only, never `innerHTML`; a strict Content-Security-Policy is set.
 - Firewall: only `tailscale0` can reach port `8443`; Wi-Fi/LAN and public interfaces cannot.
 

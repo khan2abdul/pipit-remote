@@ -27,6 +27,8 @@ clap = { version = "4.6", features = ["derive"] }
 futures-util = "0.3.34"
 gstreamer = { version = "0.25.4", features = ["v1_28"] }
 ksni = "0.4"
+libc = "0.2"
+reis = { version = "0.7.1", features = ["tokio"] }
 gstreamer-app = "0.25.2"
 gstreamer-video = "0.25.4"
 p256 = "0.14.0"

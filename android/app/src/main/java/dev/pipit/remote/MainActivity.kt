@@ -338,16 +338,7 @@ private fun PipitApp() {
                     client = null
                     reconnecting = false
                     reconnectRequested = false
-                    errorTitle = when (codeValue) {
-                        "locked_out" -> "Too many attempts"
-                        "protocol_mismatch", "bad_version" -> "Update required"
-                        "pairing_closed", "bad_code" -> "Pairing failed"
-                        "auth_failed" -> "Desktop rejected this phone"
-                        "not_paired" -> "Pair again"
-                        "session_busy" -> "Another phone is connected"
-                        "video_error" -> "Video failed"
-                        else -> "Connection failed"
-                    }
+                    errorTitle = errorTitle(codeValue)
                     errorMessage = message
                     screen = Screen.Error
                 }
@@ -376,6 +367,22 @@ private fun PipitApp() {
         val next = makeClient()
         client = next
         next.authenticate(desktop.host, desktop.port, desktop.deviceId, desktop.pinHex)
+    }
+
+    LaunchedEffect(screen) {
+        if (screen != Screen.Session) return@LaunchedEffect
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            val stats = decoder.takeStats()
+            val activeClient = client ?: continue
+            activeClient.sendMessage(
+                StatsReport(
+                    decodedFps = stats.decodedFrames / 5,
+                    p95FrameMs = stats.p95FrameMs,
+                    droppedFrames = stats.droppedFrames,
+                ),
+            )
+        }
     }
 
     LaunchedEffect(reconnectRequested, screen) {

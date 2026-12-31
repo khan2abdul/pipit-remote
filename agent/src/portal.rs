@@ -4,8 +4,12 @@ use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
+
+use crate::eis::EisBackend;
+use crate::uinput::UinputBackend;
 use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, SourceType};
 use ashpd::desktop::{
     PersistMode, Session,
@@ -26,11 +30,23 @@ pub struct PortalSession {
     pub logical_width: u32,
     pub logical_height: u32,
     pub restore_token: Option<String>,
+    eis: Option<EisBackend>,
+    uinput: Mutex<Option<UinputBackend>>,
 }
 
 impl PortalSession {
     pub async fn pointer_motion_absolute(&self, x: f64, y: f64) -> Result<()> {
-        self._remote
+        if let Some(eis) = &self.eis {
+            let max_x = f64::from(self.logical_width.saturating_sub(1)).max(1.0);
+            let max_y = f64::from(self.logical_height.saturating_sub(1)).max(1.0);
+            let nx = (x / max_x) as f32;
+            let ny = (y / max_y) as f32;
+            if eis.pointer_motion_absolute(nx, ny) {
+                return Ok(());
+            }
+        }
+        match self
+            ._remote
             .notify_pointer_motion_absolute(
                 &self._session,
                 self.node_id,
@@ -38,60 +54,134 @@ impl PortalSession {
                 y,
                 NotifyPointerMotionAbsoluteOptions::default(),
             )
-            .await?;
-        Ok(())
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if self.with_uinput(|u| u.pointer_motion_absolute(x, y)).is_ok() {
+                    Ok(())
+                } else {
+                    Err(error.into())
+                }
+            }
+        }
     }
 
     pub async fn pointer_button(&self, button: i32, pressed: bool) -> Result<()> {
+        if let Some(eis) = &self.eis {
+            if eis.pointer_button(button, pressed) {
+                return Ok(());
+            }
+        }
         let state = if pressed {
             KeyState::Pressed
         } else {
             KeyState::Released
         };
-        self._remote
+        match self
+            ._remote
             .notify_pointer_button(
                 &self._session,
                 button,
                 state,
                 NotifyPointerButtonOptions::default(),
             )
-            .await?;
-        Ok(())
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if self.with_uinput(|u| u.pointer_button(button, pressed)).is_ok() {
+                    Ok(())
+                } else {
+                    Err(error.into())
+                }
+            }
+        }
     }
 
     pub async fn pointer_scroll_steps(&self, dx: i32, dy: i32) -> Result<()> {
         if dx == 0 && dy == 0 {
             return Ok(());
         }
+        if let Some(eis) = &self.eis {
+            if eis.pointer_scroll_steps(dx, dy) {
+                return Ok(());
+            }
+        }
         const AXIS_UNITS_PER_STEP: f64 = 15.0;
         // KDE's portal sends positive axis values as scroll up. The protocol
         // defines positive y as scroll down, so flip the vertical sign.
-        self._remote
+        match self
+            ._remote
             .notify_pointer_axis(
                 &self._session,
                 f64::from(dx) * AXIS_UNITS_PER_STEP,
                 -f64::from(dy) * AXIS_UNITS_PER_STEP,
                 NotifyPointerAxisOptions::default().set_finish(true),
             )
-            .await?;
-        Ok(())
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if self.with_uinput(|u| u.pointer_scroll_steps(dx, dy)).is_ok() {
+                    Ok(())
+                } else {
+                    Err(error.into())
+                }
+            }
+        }
     }
 
     pub async fn keyboard_keycode(&self, keycode: i32, pressed: bool) -> Result<()> {
+        if let Some(eis) = &self.eis {
+            if eis.keyboard_keycode(keycode, pressed) {
+                return Ok(());
+            }
+        }
         let state = if pressed {
             KeyState::Pressed
         } else {
             KeyState::Released
         };
-        self._remote
+        match self
+            ._remote
             .notify_keyboard_keycode(
                 &self._session,
                 keycode,
                 state,
                 NotifyKeyboardKeycodeOptions::default(),
             )
-            .await?;
-        Ok(())
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if self.with_uinput(|u| u.keyboard_keycode(keycode, pressed)).is_ok() {
+                    Ok(())
+                } else {
+                    Err(error.into())
+                }
+            }
+        }
+    }
+
+    fn with_uinput<F>(&self, action: F) -> Result<()>
+    where
+        F: FnOnce(&UinputBackend) -> Result<()>,
+    {
+        let mut guard = self.uinput.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            match UinputBackend::new(self.logical_width, self.logical_height) {
+                Ok(backend) => {
+                    tracing::warn!("portal Notify input failed; using /dev/uinput fallback");
+                    *guard = Some(backend);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "uinput fallback unavailable");
+                    return Err(error);
+                }
+            }
+        }
+        action(guard.as_ref().expect("uinput initialized"))
     }
 }
 
@@ -193,6 +283,22 @@ pub async fn start(restore_token: Option<&str>) -> Result<PortalSession> {
         bail!("portal did not grant keyboard and pointer");
     }
 
+    let force_portal = std::env::var("PIPIT_INPUT_BACKEND")
+        .map(|value| value.eq_ignore_ascii_case("portal"))
+        .unwrap_or(false);
+    let eis = if force_portal {
+        tracing::info!("input backend=portal (forced by PIPIT_INPUT_BACKEND)");
+        None
+    } else {
+        match EisBackend::connect(&remote, &session).await {
+            Ok(eis) => Some(eis),
+            Err(error) => {
+                tracing::warn!(%error, "EIS input unavailable; using portal Notify input");
+                None
+            }
+        }
+    };
+
     Ok(PortalSession {
         _connection: connection,
         _remote: remote,
@@ -203,5 +309,7 @@ pub async fn start(restore_token: Option<&str>) -> Result<PortalSession> {
         logical_width,
         logical_height,
         restore_token,
+        eis,
+        uinput: Mutex::new(None),
     })
 }

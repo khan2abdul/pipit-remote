@@ -117,10 +117,29 @@ data class Ping(val ts: Long) : WireMessage
 data class Pong(val ts: Long) : WireMessage
 
 @Serializable
+@SerialName("stats.report")
+data class StatsReport(
+    @SerialName("decoded_fps") val decodedFps: Int,
+    @SerialName("p95_frame_ms") val p95FrameMs: Int,
+    @SerialName("dropped_frames") val droppedFrames: Int,
+) : WireMessage
+
+@Serializable
 @SerialName("session.end")
 data class SessionEnd(val reason: String) : WireMessage
 
 val PipitJson = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
+}
+
+fun errorTitle(code: String): String = when (code) {
+    "locked_out" -> "Too many attempts"
+    "protocol_mismatch", "bad_version" -> "Update required"
+    "pairing_closed", "bad_code" -> "Pairing failed"
+    "auth_failed" -> "Desktop rejected this phone"
+    "not_paired" -> "Pair again"
+    "session_busy" -> "Another phone is connected"
+    "video_error" -> "Video failed"
+    else -> "Connection failed"
 }

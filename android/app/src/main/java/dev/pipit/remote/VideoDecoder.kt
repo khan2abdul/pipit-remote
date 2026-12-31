@@ -5,9 +5,22 @@ import android.media.MediaFormat
 import android.view.Surface
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+class DecoderStats(
+    val decodedFrames: Int,
+    val droppedFrames: Int,
+    val p95FrameMs: Int,
+)
 
 class VideoDecoder(private val onError: (String) -> Unit) {
     private val queue = LinkedBlockingQueue<ByteArray>(MAX_QUEUE)
+    private val latencyLock = Any()
+    private val latencies = IntArray(256)
+    private var latencyCount = 0
+    private var latencyNext = 0
+    private val decodedFrames = AtomicInteger(0)
+    private val droppedFrames = AtomicInteger(0)
     @Volatile
     private var droppingToKeyframe = false
     private var width = 0
@@ -40,17 +53,22 @@ class VideoDecoder(private val onError: (String) -> Unit) {
     fun submit(frame: ByteArray) {
         if (!running) return
         if (droppingToKeyframe) {
-            if (!isKeyframe(frame)) return
+            if (!isKeyframe(frame)) {
+                droppedFrames.incrementAndGet()
+                return
+            }
             droppingToKeyframe = false
             queue.clear()
             queue.offer(frame)
             return
         }
         if (!queue.offer(frame)) {
+            droppedFrames.addAndGet(queue.size)
             queue.clear()
             if (isKeyframe(frame)) {
                 queue.offer(frame)
             } else {
+                droppedFrames.incrementAndGet()
                 droppingToKeyframe = true
             }
         }
@@ -59,6 +77,29 @@ class VideoDecoder(private val onError: (String) -> Unit) {
     @Synchronized
     fun stop() {
         stopLocked()
+    }
+
+    fun takeStats(): DecoderStats {
+        val decoded = decodedFrames.getAndSet(0)
+        val dropped = droppedFrames.getAndSet(0)
+        var p95 = 0
+        synchronized(latencyLock) {
+            if (latencyCount > 0) {
+                val sorted = latencies.copyOf(latencyCount).also { it.sort() }
+                p95 = sorted[((latencyCount - 1) * 95) / 100]
+            }
+            latencyCount = 0
+            latencyNext = 0
+        }
+        return DecoderStats(decoded, dropped, p95)
+    }
+
+    private fun recordLatency(ms: Int) {
+        synchronized(latencyLock) {
+            latencies[latencyNext] = ms
+            latencyNext = (latencyNext + 1) % latencies.size
+            if (latencyCount < latencies.size) latencyCount += 1
+        }
     }
 
     private fun startLocked() {
@@ -99,6 +140,7 @@ class VideoDecoder(private val onError: (String) -> Unit) {
             val info = MediaCodec.BufferInfo()
             while (running) {
                 val frame = queue.poll(8, TimeUnit.MILLISECONDS)
+                var queuedAt = 0L
                 if (frame != null) {
                     val inputIndex = codec.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
@@ -108,13 +150,22 @@ class VideoDecoder(private val onError: (String) -> Unit) {
                             input.put(frame)
                             codec.queueInputBuffer(inputIndex, 0, frame.size, presentationUs, 0)
                             presentationUs += 33_333L
+                            queuedAt = System.nanoTime()
                         }
+                    } else {
+                        droppedFrames.incrementAndGet()
                     }
                 }
                 // Wait briefly for decoded output so frames render as soon as they are ready.
                 var outputIndex = codec.dequeueOutputBuffer(info, if (frame != null) 5_000 else 0)
                 while (outputIndex >= 0) {
                     codec.releaseOutputBuffer(outputIndex, true)
+                    if (queuedAt != 0L) {
+                        val ms = ((System.nanoTime() - queuedAt) / 1_000_000L).toInt()
+                        recordLatency(ms.coerceAtLeast(0))
+                        queuedAt = 0L
+                    }
+                    decodedFrames.incrementAndGet()
                     outputIndex = codec.dequeueOutputBuffer(info, 0)
                 }
             }

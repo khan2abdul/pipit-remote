@@ -118,8 +118,8 @@ pub enum ProtocolError {
     BadJson,
     #[error("invalid message")]
     BadMessage,
-    #[error("unsupported protocol version (agent speaks v1)")]
-    BadVersion,
+    #[error("unsupported protocol version v{0} (agent speaks v1)")]
+    BadVersion(u8),
     #[error("field out of range: {0}")]
     OutOfRange(&'static str),
     #[error("message is not allowed in this state")]
@@ -129,7 +129,7 @@ pub enum ProtocolError {
 impl ProtocolError {
     pub fn code(&self) -> ErrorCode {
         match self {
-            Self::BadVersion => ErrorCode::BadVersion,
+            Self::BadVersion(_) => ErrorCode::BadVersion,
             _ => ErrorCode::BadMessage,
         }
     }
@@ -157,7 +157,7 @@ impl Message {
         match self {
             Self::Hello { v, app_version } => {
                 if *v != PROTOCOL_VERSION {
-                    return Err(ProtocolError::BadVersion);
+                    return Err(ProtocolError::BadVersion(*v));
                 }
                 validate_text(app_version, 1, 64, "app_version")?;
             }
@@ -165,7 +165,7 @@ impl Message {
                 v, agent_version, ..
             } => {
                 if *v != PROTOCOL_VERSION {
-                    return Err(ProtocolError::BadVersion);
+                    return Err(ProtocolError::BadVersion(*v));
                 }
                 validate_text(agent_version, 1, 64, "agent_version")?;
             }
@@ -460,7 +460,7 @@ mod tests {
         let bad_version = r#"{"type":"hello","v":2,"app_version":"1"}"#;
         assert_eq!(
             Message::from_json_text(bad_version),
-            Err(ProtocolError::BadVersion)
+            Err(ProtocolError::BadVersion(2))
         );
         assert_eq!(
             Message::from_json_text(r#"{"type":"nope"}"#),
