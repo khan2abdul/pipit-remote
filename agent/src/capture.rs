@@ -2,7 +2,7 @@ use std::os::fd::RawFd;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app::{AppSink, AppSinkCallbacks};
@@ -197,10 +197,24 @@ fn run_attempt(
         .map_err(|error| anyhow!("start pipeline: {error:?}"))?;
     let deadline = duration.map(|limit| Instant::now() + limit);
     let mut new_resolution = None;
+    let stall_limit = Duration::from_secs(6);
+    let mut last_frames = 0u64;
+    let mut last_progress = Instant::now();
     while deadline.is_none_or(|deadline| Instant::now() < deadline) {
         std::thread::sleep(Duration::from_millis(250));
         if queue.is_closed() {
             break;
+        }
+        let frames = stats.lock().unwrap_or_else(|e| e.into_inner()).frames;
+        if frames != last_frames {
+            last_frames = frames;
+            last_progress = Instant::now();
+        } else if last_progress.elapsed() >= stall_limit {
+            let _ = pipeline.set_state(gst::State::Null);
+            bail!(
+                "produced no video frames for {} s",
+                stall_limit.as_secs()
+            );
         }
         if let Some((width, height)) = source_size(&src) {
             let (next_width, next_height) = fit_box(width, height);
@@ -270,6 +284,7 @@ pub fn capture(
         ) {
             Ok(attempt) => attempt,
             Err(error) => {
+                let error = anyhow!("{} encoder failed: {error}", current.encoder.name());
                 if let Some(fallback) = current.encoder.fallback() {
                     tracing::warn!(encoder = current.encoder.name(), %error, fallback = fallback.name(), "capture failed; falling back");
                     current.encoder = fallback;

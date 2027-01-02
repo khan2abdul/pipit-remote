@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
@@ -182,6 +183,7 @@ private fun PipitApp() {
     var screen by remember { mutableStateOf(Screen.Welcome) }
     var client by remember { mutableStateOf<PipitClient?>(null) }
     var videoConfig by remember { mutableStateOf<VideoConfig?>(null) }
+    var lastFrameAt by remember { mutableStateOf(0L) }
     var surface by remember { mutableStateOf<Surface?>(null) }
     var errorTitle by remember { mutableStateOf("Something went wrong") }
     var errorMessage by remember { mutableStateOf("") }
@@ -315,7 +317,10 @@ private fun PipitApp() {
                 }
             },
             videoConfigHandler = { config -> videoConfig = config },
-            frameHandler = { data -> decoder.submit(data) },
+            frameHandler = { data ->
+                lastFrameAt = SystemClock.elapsedRealtime()
+                decoder.submit(data)
+            },
             remoteErrorHandler = { codeValue, message, _ ->
                 val terminal = codeValue in setOf(
                     "locked_out",
@@ -382,6 +387,32 @@ private fun PipitApp() {
                     droppedFrames = stats.droppedFrames,
                 ),
             )
+        }
+    }
+
+    LaunchedEffect(screen, videoConfig) {
+        if (screen != Screen.Session || videoConfig == null) return@LaunchedEffect
+        val startedAt = SystemClock.elapsedRealtime()
+        lastFrameAt = 0L
+        while (true) {
+            delay(1_000)
+            val now = SystemClock.elapsedRealtime()
+            val last = lastFrameAt
+            val stalled = if (last == 0L) {
+                now - startedAt > 7_000L
+            } else {
+                now - last > 7_000L
+            }
+            if (stalled) {
+                client?.sendSessionEnd("no video frames")
+                client = null
+                reconnecting = false
+                reconnectRequested = false
+                errorTitle = "No video from desktop"
+                errorMessage = "The desktop connected but sent no video frames for 7 seconds. On Fedora, run `pipit logs` and check the encoder error."
+                screen = Screen.Error
+                break
+            }
         }
     }
 
