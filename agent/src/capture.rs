@@ -231,6 +231,11 @@ fn run_attempt(
     })
 }
 
+pub fn init() -> Result<()> {
+    gst::init()?;
+    Ok(())
+}
+
 pub fn capture(
     fd: RawFd,
     node: u32,

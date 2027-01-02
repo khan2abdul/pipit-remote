@@ -1130,13 +1130,18 @@ async fn start_video(
     let (width, height) =
         capture::fit_box(portal_session.logical_width, portal_session.logical_height);
     let keyframe_interval = fps.saturating_mul(2).max(1);
+    let encoder = std::env::var("PIPIT_ENCODER")
+        .ok()
+        .and_then(|value| Encoder::parse(value.trim()).ok())
+        .unwrap_or(Encoder::NvH264);
+    tracing::info!(encoder = encoder.name(), "video encoder selected");
     let spec = CaptureSpec {
         width,
         height,
         fps,
         bitrate_kbps,
         seconds: state.video_seconds,
-        encoder: Encoder::NvH264,
+        encoder,
     };
     send_text(
         out_tx,

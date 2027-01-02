@@ -134,6 +134,19 @@ fn send_frame(target: &mut Target, frame: Frame) -> Result<(u64, u64)> {
 }
 
 
+fn warm_gstreamer_registry() {
+    let result = std::process::Command::new("gst-inspect-1.0")
+        .arg("nvh264enc")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match result {
+        Ok(status) if status.success() => tracing::info!("GStreamer plugin registry ready"),
+        Ok(status) => tracing::warn!(code = ?status.code(), "GStreamer registry warmup failed"),
+        Err(error) => tracing::warn!(%error, "gst-inspect-1.0 not available"),
+    }
+}
+
 fn tailscale_ipv4() -> Option<String> {
     let output = std::process::Command::new("tailscale")
         .args(["ip", "-4"])
@@ -192,6 +205,8 @@ async fn main() -> Result<()> {
             pair_code,
             video_seconds,
         } => {
+            warm_gstreamer_registry();
+            capture::init()?;
             let config = Config::load(None)?;
             let bind = match bind {
                 Some(bind) => bind,
