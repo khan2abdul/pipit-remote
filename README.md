@@ -317,6 +317,10 @@ cd desktop
 cargo build --release
 ```
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for changes in this release.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

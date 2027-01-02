@@ -34,6 +34,18 @@ Current artifact version: **0.1.0**
 - Portal may show one KDE Remote Control prompt per session unless the “do not ask again” box is saved in the dialog.
 - Video is view-only on Android; there is no audio, clipboard, file transfer, or multi-monitor support.
 
+## Recent fixes (2027-01-03)
+
+- `x264enc` fallback uses the valid `bframes=0` property.
+- Agent startup warms the GStreamer plugin registry and initializes GStreamer
+  before listening. Verified by deleting the registry cache and restarting:
+  the first session used `nvh264enc` with no fallback and streamed 55 frames.
+- Agent capture watchdog: no frames for 6 s fails that encoder with a clear
+  error; NVENC falls back to x264, and x264 failure returns `video_error`.
+- Phone watchdog: no frames for 7 s ends the session with **No video from
+  desktop** and a `pipit logs` hint (in the rebuilt signed APK).
+- `PIPIT_ENCODER` environment override for testing fallback encoders.
+
 ## Install
 
 See [README.md](README.md). The signed release APK is in `dist/pipit-remote-0.1.0.apk`; the Fedora package is `dist/pipit-fedora-0.1.0-x86_64.tar.gz`. Verify with `cd dist && sha256sum -c SHA256SUMS`.
